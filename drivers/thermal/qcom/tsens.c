@@ -5,6 +5,7 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
+#include <linux/completion.h>
 #include <linux/debugfs.h>
 #include <linux/err.h>
 #include <linux/io.h>
@@ -18,6 +19,7 @@
 #include <linux/pm.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
+#include <linux/soc/qcom/tsens.h>
 #include <linux/thermal.h>
 #include "../thermal_hwmon.h"
 #include "tsens.h"
@@ -1409,6 +1411,20 @@ static int tsens_register_irq(struct tsens_priv *priv, char *irqname,
 	return ret;
 }
 
+/* The built-in thermal class outlives individual TSENS zones. */
+static const struct class *tsens_class;
+static DECLARE_COMPLETION(tsens_class_ready);
+
+const struct class *qcom_tsens_thermal_class(void)
+{
+	/* Module load order alone does not guarantee that probe has run. */
+	if (!wait_for_completion_timeout(&tsens_class_ready, 5 * HZ))
+		return NULL;
+
+	return tsens_class;
+}
+EXPORT_SYMBOL_GPL(qcom_tsens_thermal_class);
+
 static int tsens_register(struct tsens_priv *priv)
 {
 	int i, ret;
@@ -1422,6 +1438,9 @@ static int tsens_register(struct tsens_priv *priv)
 		if (IS_ERR(tzd))
 			continue;
 		priv->sensor[i].tzd = tzd;
+		if (!cmpxchg(&tsens_class, NULL, tzd->device.class))
+			complete_all(&tsens_class_ready);
+
 		if (priv->ops->enable)
 			priv->ops->enable(priv, i);
 

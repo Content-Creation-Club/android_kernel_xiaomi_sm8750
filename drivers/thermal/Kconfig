@@ -472,6 +472,7 @@ source "drivers/thermal/tegra/Kconfig"
 config MI_THERMAL_INTERFACE
 	tristate "Xiaomi thermal daemon interface"
 	depends on CPU_FREQ && DRM && POWER_SUPPLY && QCOM_PANEL_EVENT_NOTIFIER
+	depends on QCOM_TSENS
 	help
 	  Kernel side of Xiaomi's thermal daemon (mi_thermald):
 	  /sys/class/thermal/thermal_message, through which the daemon caps

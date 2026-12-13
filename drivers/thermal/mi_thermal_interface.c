@@ -27,9 +27,9 @@
 #include <linux/power_supply.h>
 #include <linux/slab.h>
 #include <linux/soc/qcom/panel_event_notifier.h>
+#include <linux/soc/qcom/tsens.h>
 #include <linux/sort.h>
 #include <linux/string.h>
-#include <linux/thermal.h>
 #include <linux/workqueue.h>
 #include <drm/drm_panel.h>
 
@@ -587,23 +587,18 @@ static int usb_online_callback(struct notifier_block *nb, unsigned long event,
 	return NOTIFY_OK;
 }
 
-static struct device *mi_thermal_create_dev(const char *name,
-					    const struct attribute_group **groups)
-{
-	const struct class *thermal_class = thermal_class_get();
-
-	if (!thermal_class)
-		return ERR_PTR(-ENODEV);
-
-	return device_create_with_groups(thermal_class, NULL, MKDEV(0, 0), NULL,
-					 groups, name);
-}
-
 static int __init mi_thermal_interface_init(void)
 {
+	const struct class *thermal_class;
 	struct device_node *np;
 	unsigned int cpu;
 	int ret;
+
+	thermal_class = qcom_tsens_thermal_class();
+	if (!thermal_class) {
+		pr_err("Timed out waiting for a TSENS thermal zone\n");
+		return -ETIMEDOUT;
+	}
 
 	/* CPU limits are only available for the CPUs set up so far */
 	for_each_possible_cpu(cpu)
@@ -617,15 +612,17 @@ static int __init mi_thermal_interface_init(void)
 		of_node_put(np);
 	}
 
-	thermal_message_dev = mi_thermal_create_dev("thermal_message",
-						    thermal_message_groups);
+	thermal_message_dev = device_create_with_groups(thermal_class, NULL, MKDEV(0, 0),
+						       NULL, thermal_message_groups,
+						       "thermal_message");
 	if (IS_ERR(thermal_message_dev)) {
 		ret = PTR_ERR(thermal_message_dev);
 		pr_err("Cannot create thermal_message: %d\n", ret);
 		goto remove_cpus;
 	}
 
-	power_save_dev = mi_thermal_create_dev("power_save", power_save_groups);
+	power_save_dev = device_create_with_groups(thermal_class, NULL, MKDEV(0, 0),
+						  NULL, power_save_groups, "power_save");
 	if (IS_ERR(power_save_dev)) {
 		pr_err("Cannot create power_save: %ld\n", PTR_ERR(power_save_dev));
 		power_save_dev = NULL;
